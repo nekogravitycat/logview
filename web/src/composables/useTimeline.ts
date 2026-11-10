@@ -28,10 +28,16 @@ export const useTimeline = createSharedComposable(() => {
       live.add(v.id)
       const d = vs.dataOf(v.id)
       const { offsetMs: _offset, ...rest } = v.filter
-      const key = `${d.version}|${JSON.stringify(rest)}`
+      const p = cfg.config.parse
+      const keys = {
+        level: v.parse?.levelKeys ?? p.levelKeys,
+        message: v.parse?.messageKeys ?? p.messageKeys,
+        time: v.parse?.timeKeys ?? p.timeKeys,
+      }
+      const key = `${d.version}|${JSON.stringify(rest)}|${JSON.stringify(keys)}`
       let e = cache.get(v.id)
       if (!e || e.key !== key || e.lines !== d.lines) {
-        const pred = compileFilter(v.filter, noise)
+        const pred = compileFilter(v.filter, noise, keys)
         const lines = d.lines
         const idx = new Uint32Array(lines.length)
         let n = 0

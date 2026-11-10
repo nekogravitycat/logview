@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"time"
 
@@ -74,6 +75,14 @@ type Parse struct {
 	MessageKeys   []string `toml:"message_keys" json:"messageKeys"`
 	TimeKeys      []string `toml:"time_keys" json:"timeKeys"`
 	StripPrefixes []string `toml:"strip_prefixes" json:"stripPrefixes"`
+	// Multiline merges continuation lines (stack traces) into the line
+	// before them.
+	Multiline bool `toml:"multiline" json:"multiline"`
+	// MultilineContinuation is a Go regexp; a matching line is a
+	// continuation. Empty uses the built-in rule.
+	MultilineContinuation string `toml:"multiline_continuation" json:"multilineContinuation"`
+	// MultilineWindow is the largest engine-time gap between a line and its continuation.
+	MultilineWindow Duration `toml:"multiline_window" json:"multilineWindow"`
 }
 
 type Correlation struct {
@@ -102,9 +111,11 @@ func Default() Config {
 		},
 		Timeline: Timeline{GapThreshold: Duration{time.Second}, Timezone: "local"},
 		Parse: Parse{
-			LevelKeys:   []string{"level", "severity", "severityText", "lvl"},
-			MessageKeys: []string{"msg", "message", "body"},
-			TimeKeys:    []string{"time", "ts", "timestamp", "@timestamp", "t"},
+			LevelKeys:       []string{"level", "severity", "severityText", "lvl"},
+			MessageKeys:     []string{"msg", "message", "body"},
+			TimeKeys:        []string{"time", "ts", "timestamp", "@timestamp", "t"},
+			Multiline:       true,
+			MultilineWindow: Duration{100 * time.Millisecond},
 		},
 	}
 }
@@ -190,6 +201,11 @@ func (c *Config) validate() error {
 	}
 	if c.Timeline.Timezone != "local" && c.Timeline.Timezone != "utc" {
 		return errors.New(`config: timeline.timezone must be "local" or "utc"`)
+	}
+	if c.Parse.MultilineContinuation != "" {
+		if _, err := regexp.Compile(c.Parse.MultilineContinuation); err != nil {
+			return fmt.Errorf("config: parse.multiline_continuation: %w", err)
+		}
 	}
 	if c.Server.Port < 0 || c.Server.Port > 65535 {
 		return errors.New("config: server.port out of range")

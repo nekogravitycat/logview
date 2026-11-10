@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { Line } from '@/lib/types'
-import { CopyIcon, XIcon } from '@lucide/vue'
+import { CopyIcon, DownloadIcon, XIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { toast } from 'vue-sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTimeline } from '@/composables/useTimeline'
+import { exportRows, lineRecord } from '@/lib/export'
 import { stripAnsi } from '@/lib/ansi'
 import { formatDateTime, formatOffset } from '@/lib/time'
 import { useHostsStore } from '@/stores/hosts'
@@ -45,18 +46,7 @@ const pretty = computed(() => {
 
 function lineJson(l: Line, viewId: string) {
   const v = vs.views.find(x => x.id === viewId)
-  const off = Math.round((v?.filter.offsetMs ?? 0) * 1000)
-  return {
-    time: new Date((l.t + off) / 1000).toISOString(),
-    timeUs: l.t + off,
-    sourceTime: l.rt ?? null,
-    host: v?.host,
-    container: v?.container,
-    level: l.lv ?? null,
-    message: l.m ?? l.r,
-    fields: Object.fromEntries(l.f ?? []),
-    raw: l.r,
-  }
+  return lineRecord(l, l.t + Math.round((v?.filter.offsetMs ?? 0) * 1000), { host: v?.host ?? null, container: v?.container ?? null })
 }
 
 async function copy(text: string, what: string) {
@@ -77,16 +67,8 @@ function copySelection() {
 }
 
 function selectionText([a, b]: [number, number]) {
-  const out: string[] = []
-  for (let i = a; i <= b; i++) {
-    const row = tl.rows.value[i]
-    if (row?.k !== 'line')
-      continue
-    const v = vs.views[row.v]!
-    const l = tl.sources.value[row.v]!.lines[row.i]!
-    out.push(`${formatDateTime(row.t, vs.tz)} [${v.container}] ${stripAnsi(l.r)}`)
-  }
-  return out.join('\n')
+  const views = vs.views.map(v => ({ host: v.host, container: v.container }))
+  return exportRows(tl.rows.value, tl.sources.value, views, 'text', vs.tz, a, b).body
 }
 
 defineExpose({ copySelection })
@@ -102,9 +84,12 @@ defineExpose({ copySelection })
         <Badge variant="secondary">{{ sel.line.k }}</Badge>
       </template>
       <span class="flex-1" />
-      <Button v-if="ui.selection" size="xs" variant="secondary" @click="copySelection">
-        <CopyIcon /> Copy {{ ui.selection[1] - ui.selection[0] + 1 }} rows
-      </Button>
+      <template v-if="ui.selection">
+        <Button size="xs" variant="secondary" @click="copySelection">
+          <CopyIcon /> Copy {{ ui.selection[1] - ui.selection[0] + 1 }} rows
+        </Button>
+        <Button size="xs" variant="ghost" @click="ui.showExport = true"><DownloadIcon /> Export…</Button>
+      </template>
       <template v-if="sel">
         <Button size="xs" variant="ghost" @click="copy(sel.line.r, 'raw line')"><CopyIcon /> Raw</Button>
         <Button size="xs" variant="ghost" @click="copy(JSON.stringify(lineJson(sel.line, sel.view.id), null, 2), 'line as JSON')"><CopyIcon /> JSON</Button>
@@ -143,7 +128,7 @@ defineExpose({ copySelection })
             <tr v-for="[k, v] in sel.line.f" :key="k" class="border-t border-border/50 align-top">
               <td class="py-0.5 pr-3 whitespace-nowrap text-muted-foreground">{{ k }}</td>
               <td class="py-0.5 break-all">
-                <button type="button" class="text-left hover:underline" title="Highlight this value in all views" @click="ui.setHighlight(v)">{{ v }}</button>
+                <button type="button" class="text-left hover:underline" title="Highlight this value in all views" @click="ui.setHighlight(v, k)">{{ v }}</button>
               </td>
             </tr>
           </tbody>

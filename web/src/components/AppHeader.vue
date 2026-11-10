@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  ChevronDownIcon, ChevronUpIcon, KeyboardIcon, MonitorIcon, MoonIcon, PlusIcon, RadioIcon, RotateCwIcon, SearchIcon, SunIcon, XIcon,
+  ChevronDownIcon, ChevronUpIcon, DownloadIcon, FunnelPlusIcon, KeyboardIcon, MonitorIcon, MoonIcon, PlusIcon, RadioIcon, RotateCwIcon, SearchIcon, SunIcon, XIcon,
 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
@@ -14,6 +14,7 @@ import { useTimeline } from '@/composables/useTimeline'
 import { useUiStore } from '@/stores/ui'
 import { useViewsStore } from '@/stores/views'
 import TimeRangePicker from './TimeRangePicker.vue'
+import WorkspaceMenu from './WorkspaceMenu.vue'
 
 const vs = useViewsStore()
 const ui = useUiStore()
@@ -43,7 +44,9 @@ function focusSearch() {
   search.value?.select()
 }
 
-defineExpose({ focusSearch, addView })
+const workspace = ref<InstanceType<typeof WorkspaceMenu> | null>(null)
+
+defineExpose({ focusSearch, addView, saveWorkspace: () => workspace.value?.save() })
 </script>
 
 <template>
@@ -52,7 +55,8 @@ defineExpose({ focusSearch, addView })
       <img src="/favicon.svg" alt="" class="size-5">
       logview
     </div>
-    <TimeRangePicker />
+    <WorkspaceMenu ref="workspace" />
+    <TimeRangePicker :model-value="vs.range" @update:model-value="(r) => r && (vs.range = r)" />
     <Tooltip>
       <TooltipTrigger as-child>
         <Button variant="ghost" size="icon-sm" aria-label="Reload all views" @click="vs.refresh()"><RotateCwIcon /></Button>
@@ -86,6 +90,15 @@ defineExpose({ focusSearch, addView })
         <template v-if="ui.highlight">
           <Button variant="ghost" size="icon-xs" aria-label="Previous match" @click="tl.gotoHit(-1)"><ChevronUpIcon /></Button>
           <Button variant="ghost" size="icon-xs" aria-label="Next match" @click="tl.gotoHit(1)"><ChevronDownIcon /></Button>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button variant="ghost" size="icon-xs" aria-label="Show only matching lines" @click="vs.addConditionToAll(ui.highlight, ui.highlightKey)"><FunnelPlusIcon /></Button>
+            </TooltipTrigger>
+            <TooltipContent class="max-w-72">
+              Show only matching lines in every view: adds
+              <span class="font-log">{{ ui.highlightKey ? `${ui.highlightKey} = ${ui.highlight}` : `include "${ui.highlight}"` }}</span> to each view's filters.
+            </TooltipContent>
+          </Tooltip>
           <Button variant="ghost" size="icon-xs" aria-label="Clear highlight" @click="ui.setHighlight('')"><XIcon /></Button>
         </template>
       </div>
@@ -115,6 +128,12 @@ defineExpose({ focusSearch, addView })
           </label>
         </DropdownMenuContent>
       </DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger as-child>
+          <Button variant="ghost" size="icon-sm" aria-label="Export timeline" :disabled="!tl.rows.value.length" @click="ui.showExport = true"><DownloadIcon /></Button>
+        </TooltipTrigger>
+        <TooltipContent>Export timeline (e)</TooltipContent>
+      </Tooltip>
       <Tooltip>
         <TooltipTrigger as-child>
           <Button variant="ghost" size="icon-sm" aria-label="Keyboard shortcuts" @click="ui.showShortcuts = true"><KeyboardIcon /></Button>

@@ -18,6 +18,8 @@ type queryRequest struct {
 	Until     time.Time       `json:"until"`
 	Limit     int             `json:"limit"`
 	Pushdown  docker.Pushdown `json:"pushdown"`
+	Parse     *parseOverride  `json:"parse"`
+	Multiline *bool           `json:"multiline"`
 }
 
 type queryResponse struct {
@@ -59,6 +61,11 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	ps, err := s.settings(req.Parse, req.Multiline)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	ctx, cancel := s.timeout(r.Context())
 	defer cancel()
@@ -97,7 +104,7 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := queryResponse{
-		Lines: s.convert(res.Lines, d, req.Since), Truncated: res.Truncated, Limit: req.Limit,
+		Lines: s.convert(res.Lines, d, req.Since, ps), Truncated: res.Truncated, Limit: req.Limit,
 		Remote: res.Remote, Notes: res.Notes, Clock: off, Container: &insp,
 	}
 	if out.Notes == nil {
@@ -112,14 +119,86 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// convert parses raw lines and maps engine timestamps onto the local clock.
-// Lines without a timestamp inherit the previous line's time.
-func (s *Server) convert(raw []docker.RawLine, offset time.Duration, fallback time.Time) []parse.Line {
+// parseOverride replaces the configured field names for one view (F-3.6).
+type parseOverride struct {
+	LevelKeys   []string `json:"levelKeys,omitempty"`
+	MessageKeys []string `json:"messageKeys,omitempty"`
+	TimeKeys    []string `json:"timeKeys,omitempty"`
+}
+
+// parseSettings is the parser and multiline rule for one request.
+type parseSettings struct {
+	parser *parse.Parser
+	ml     *parse.Multiline
+}
+
+const maxMerged = 1000
+
+func (s *Server) settings(o *parseOverride, multiline *bool) (parseSettings, error) {
+	ps := parseSettings{parser: s.parser, ml: s.multiline}
+	if multiline != nil && !*multiline {
+		ps.ml = nil
+	}
+	if o == nil || (len(o.LevelKeys) == 0 && len(o.MessageKeys) == 0 && len(o.TimeKeys) == 0) {
+		return ps, nil
+	}
+	for _, list := range [][]string{o.LevelKeys, o.MessageKeys, o.TimeKeys} {
+		if len(list) > 32 {
+			return ps, apperr.BadRequest("Too many parse keys.")
+		}
+		for _, k := range list {
+			if k == "" || len(k) > 128 {
+				return ps, apperr.BadRequest("Parse keys must be 1-128 bytes.")
+			}
+		}
+	}
+	opt := s.parseOpts
+	if len(o.LevelKeys) > 0 {
+		opt.LevelKeys = o.LevelKeys
+	}
+	if len(o.MessageKeys) > 0 {
+		opt.MessageKeys = o.MessageKeys
+	}
+	if len(o.TimeKeys) > 0 {
+		opt.TimeKeys = o.TimeKeys
+	}
+	ps.parser = parse.New(opt)
+	return ps, nil
+}
+
+// convert parses raw lines, merges continuation lines into the line before
+// them, and maps engine timestamps onto the local clock. Lines without a
+// timestamp inherit the previous line's time.
+func (s *Server) convert(raw []docker.RawLine, offset time.Duration, fallback time.Time, ps parseSettings) []parse.Line {
 	out := make([]parse.Line, 0, len(raw))
 	prev := fallback.UnixMicro()
-	for _, rl := range raw {
-		l := s.parser.Parse(rl.Body)
-		if rl.Cut {
+	for i := 0; i < len(raw); {
+		rl := raw[i]
+		body, cut := rl.Body, rl.Cut
+		j, n := i+1, 0
+		if ps.ml != nil {
+			var buf []byte
+			last := rl.TS
+			for j < len(raw) && n < maxMerged && len(body)+len(buf) < s.Cfg.Limits.MaxLineBytes &&
+				ps.ml.Continues(last, raw[j].TS, raw[j].HasTS, raw[j].Body) {
+				if buf == nil {
+					buf = append([]byte{}, body...)
+				}
+				buf = append(append(buf, '\n'), raw[j].Body...)
+				cut = cut || raw[j].Cut
+				if raw[j].HasTS {
+					last = raw[j].TS
+				}
+				j++
+				n++
+			}
+			if buf != nil {
+				body = buf
+			}
+		}
+		l := ps.parser.Parse(body)
+		l.N = n
+		if cut {
 			l.Trunc = true
 		}
 		if rl.HasTS {
@@ -131,6 +210,7 @@ func (s *Server) convert(raw []docker.RawLine, offset time.Duration, fallback ti
 			l.T = prev
 		}
 		out = append(out, l)
+		i = j
 	}
 	return out
 }

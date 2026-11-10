@@ -19,8 +19,10 @@ type followView struct {
 	Host      string `json:"host"`
 	Container string `json:"container"`
 	// Since, in the local clock, backfills lines after a reconnect.
-	Since    *time.Time      `json:"since"`
-	Pushdown docker.Pushdown `json:"pushdown"`
+	Since     *time.Time      `json:"since"`
+	Pushdown  docker.Pushdown `json:"pushdown"`
+	Parse     *parseOverride  `json:"parse"`
+	Multiline *bool           `json:"multiline"`
 }
 
 type followRequest struct {
@@ -64,6 +66,10 @@ func (s *Server) handleFollow(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := v.Pushdown.Validate(); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if _, err := s.settings(v.Parse, v.Multiline); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -124,9 +130,17 @@ func (s *Server) handleFollow(w http.ResponseWriter, r *http.Request) {
 				q.Since = v.Since.Add(off)
 				prev = v.Since.UnixMicro()
 			}
+			ps, _ := s.settings(v.Parse, v.Multiline)
+			ml := ps.ml
+			ps.ml = nil // continuation lines are flagged, then merged by the browser
+			var lastTS time.Time
 			setStatus(followStatus{View: v.ID, State: "live"})
 			err = s.Docker.Follow(ctx, q, func(rl docker.RawLine) {
-				l := s.convert([]docker.RawLine{rl}, off, time.UnixMicro(prev))[0]
+				l := s.convert([]docker.RawLine{rl}, off, time.UnixMicro(prev), ps)[0]
+				l.Cont = !lastTS.IsZero() && ml.Continues(lastTS, rl.TS, rl.HasTS, rl.Body)
+				if rl.HasTS {
+					lastTS = rl.TS
+				}
 				prev = l.T
 				mu.Lock()
 				p := append(pending[v.ID], l)

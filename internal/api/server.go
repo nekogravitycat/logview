@@ -21,6 +21,7 @@ import (
 	"github.com/nekogravitycat/logview/internal/docker"
 	"github.com/nekogravitycat/logview/internal/hosts"
 	"github.com/nekogravitycat/logview/internal/parse"
+	"github.com/nekogravitycat/logview/internal/store"
 )
 
 type Server struct {
@@ -37,8 +38,12 @@ type Server struct {
 	// Port is the listening port, used for Host/Origin validation.
 	Port int
 	Log  *slog.Logger
+	// Workspaces stores named workspaces.
+	Workspaces *store.Store
 
-	parser *parse.Parser
+	parser    *parse.Parser
+	parseOpts parse.Options
+	multiline *parse.Multiline
 
 	mu      sync.Mutex
 	ctCache map[string]containerCache
@@ -53,14 +58,22 @@ type containerCache struct {
 func (s *Server) init() {
 	s.ctCache = map[string]containerCache{}
 	s.ctTTL = 30 * time.Second
-	s.parser = parse.New(parse.Options{
+	s.parseOpts = parse.Options{
 		LevelKeys:     s.Cfg.Parse.LevelKeys,
 		MessageKeys:   s.Cfg.Parse.MessageKeys,
 		TimeKeys:      s.Cfg.Parse.TimeKeys,
 		StripPrefixes: s.Cfg.Parse.StripPrefixes,
 		Priority:      s.Cfg.Correlation.Keys,
 		MaxBytes:      s.Cfg.Limits.MaxLineBytes,
-	})
+	}
+	s.parser = parse.New(s.parseOpts)
+	if s.Cfg.Parse.Multiline {
+		// The pattern was validated when the config was loaded.
+		s.multiline, _ = parse.NewMultiline(s.Cfg.Parse.MultilineContinuation, s.Cfg.Parse.MultilineWindow.Duration)
+	}
+	if s.Workspaces == nil {
+		s.Workspaces = &store.Store{}
+	}
 	if s.Log == nil {
 		s.Log = slog.Default()
 	}
@@ -78,6 +91,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/query", s.handleQuery)
 	mux.HandleFunc("GET /api/follow", s.handleFollow)
 	mux.HandleFunc("GET /api/config", s.handleConfig)
+	mux.HandleFunc("GET /api/workspaces", s.handleWorkspaceList)
+	mux.HandleFunc("GET /api/workspaces/{name}", s.handleWorkspaceGet)
+	mux.HandleFunc("PUT /api/workspaces/{name}", s.handleWorkspacePut)
+	mux.HandleFunc("DELETE /api/workspaces/{name}", s.handleWorkspaceDelete)
+	mux.HandleFunc("POST /api/workspaces/{name}/rename", s.handleWorkspaceRename)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, apperr.New(http.StatusNotFound, "not_found", "Unknown API endpoint."))
 	})
@@ -112,7 +130,8 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				writeErr(w, apperr.New(http.StatusForbidden, "forbidden_origin", "Cross-site requests are not allowed."))
 				return
 			}
-			if r.Method != http.MethodGet && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") && r.ContentLength != 0 {
+			ct := r.Header.Get("Content-Type")
+			if r.Method != http.MethodGet && !strings.HasPrefix(ct, "application/json") && !strings.HasPrefix(ct, "application/toml") && r.ContentLength != 0 {
 				writeErr(w, apperr.New(http.StatusUnsupportedMediaType, "bad_content_type", "Expected application/json."))
 				return
 			}

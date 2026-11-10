@@ -9,11 +9,27 @@ export interface Condition {
   enabled: boolean
 }
 
+export const FIELD_OPS = ['eq', 'ne', 'contains', 'regex', 'exists'] as const
+export type FieldOp = (typeof FIELD_OPS)[number]
+export const FIELD_OP_LABELS: Record<FieldOp, string> = { eq: '=', ne: '≠', contains: 'contains', regex: 'regex', exists: 'exists' }
+
+/** `field op value`, evaluated on parsed fields (F-3.4). */
+export interface FieldCondition {
+  id: string
+  key: string
+  op: FieldOp
+  value: string
+  caseSensitive: boolean
+  enabled: boolean
+}
+
 export interface ViewFilter {
   minLevel: Level
   include: Condition[]
   includeMode: 'and' | 'or'
   exclude: Condition[]
+  /** Field conditions; all must hold. */
+  fields: FieldCondition[]
   /** Labels of enabled noise presets from the config file. */
   noise: string[]
   /** Manual view offset, milliseconds. */
@@ -21,12 +37,64 @@ export interface ViewFilter {
 }
 
 export function defaultFilter(): ViewFilter {
-  return { minLevel: 'trace', include: [], includeMode: 'and', exclude: [], noise: [], offsetMs: 0 }
+  return { minLevel: 'trace', include: [], includeMode: 'and', exclude: [], fields: [], noise: [], offsetMs: 0 }
 }
 
 let seq = 0
 export function newCondition(text = '', opts: Partial<Condition> = {}): Condition {
   return { id: `c${Date.now().toString(36)}${(seq++).toString(36)}`, text, regex: false, caseSensitive: false, enabled: true, ...opts }
+}
+
+export function newFieldCondition(key = '', op: FieldOp = 'eq', value = ''): FieldCondition {
+  return { id: `f${Date.now().toString(36)}${(seq++).toString(36)}`, key, op, value, caseSensitive: true, enabled: true }
+}
+
+export function fieldConditionError(c: FieldCondition): string | null {
+  if (c.op !== 'regex')
+    return null
+  return conditionError({ id: '', text: c.value, regex: true, caseSensitive: c.caseSensitive, enabled: true })
+}
+
+function fieldActive(c: FieldCondition) {
+  return c.enabled && c.key !== '' && fieldConditionError(c) === null
+}
+
+/** Field names that map onto values the parser extracted (level, message, service time). */
+export interface ExtractedKeys { level: string[], message: string[], time: string[] }
+
+/** Looks up a field, falling back to extracted values under their configured names. */
+export function fieldValue(l: Line, key: string, keys?: ExtractedKeys): string | undefined {
+  if (l.f) {
+    for (const [k, v] of l.f) {
+      if (k === key)
+        return v
+    }
+  }
+  if (keys) {
+    if (keys.level.includes(key))
+      return l.lv
+    if (keys.message.includes(key))
+      return l.m ?? (l.k === 'text' ? undefined : l.r)
+    if (keys.time.includes(key))
+      return l.st
+  }
+  return undefined
+}
+
+function compileField(c: FieldCondition, keys?: ExtractedKeys): (l: Line) => boolean {
+  const get = (l: Line) => fieldValue(l, c.key, keys)
+  const norm = (s: string) => (c.caseSensitive ? s : s.toLowerCase())
+  const want = norm(c.value)
+  switch (c.op) {
+    case 'exists': return l => get(l) !== undefined
+    case 'eq': return (l) => { const v = get(l); return v !== undefined && norm(v) === want }
+    case 'ne': return (l) => { const v = get(l); return v === undefined || norm(v) !== want }
+    case 'contains': return (l) => { const v = get(l); return v !== undefined && norm(v).includes(want) }
+    case 'regex': {
+      const re = new RegExp(c.value, c.caseSensitive ? 'u' : 'iu')
+      return (l) => { const v = get(l); return v !== undefined && re.test(v) }
+    }
+  }
 }
 
 export type Placement = { where: 'remote', reason: string } | { where: 'local', reason: string } | { where: 'off', reason: string }
@@ -133,16 +201,21 @@ const levelRank: Record<string, number> = Object.fromEntries(LEVELS.map((l, i) =
  * evaluated again here, which is harmless and keeps semantics identical
  * whichever side ran them. Unknown levels are never hidden by the level filter.
  */
-export function compileFilter(f: ViewFilter, noise: { label: string, exclude: string[] }[]): (l: Line) => boolean {
+export function compileFilter(f: ViewFilter, noise: { label: string, exclude: string[] }[], keys?: ExtractedKeys): (l: Line) => boolean {
   const min = levelRank[f.minLevel] ?? 0
   const inc = f.include.filter(active).map(compile)
   const exc = allExcludes(f, noise).filter(active).map(compile)
+  const flds = (f.fields ?? []).filter(fieldActive).map(c => compileField(c, keys))
   const any = f.includeMode === 'or'
-  if (min === 0 && inc.length === 0 && exc.length === 0)
+  if (min === 0 && inc.length === 0 && exc.length === 0 && flds.length === 0)
     return () => true
   return (l) => {
     if (min > 0 && l.lv && levelRank[l.lv]! < min)
       return false
+    for (const m of flds) {
+      if (!m(l))
+        return false
+    }
     const s = l.r
     for (const m of exc) {
       if (m(s))
@@ -159,6 +232,8 @@ export function filterSummary(f: ViewFilter) {
   return {
     include: f.include.filter(active).length,
     exclude: f.exclude.filter(active).length + f.noise.length,
-    invalid: [...f.include, ...f.exclude].filter(c => c.enabled && conditionError(c)).length,
+    fields: (f.fields ?? []).filter(fieldActive).length,
+    invalid: [...f.include, ...f.exclude].filter(c => c.enabled && conditionError(c)).length
+      + (f.fields ?? []).filter(c => c.enabled && fieldConditionError(c)).length,
   }
 }

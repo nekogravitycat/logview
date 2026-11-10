@@ -2,7 +2,9 @@ import type { Line } from './types'
 import { describe, expect, it } from 'vitest'
 import { parseAnsi, stripAnsi } from './ansi'
 import { b64url, unb64url } from './api'
-import { compileFilter, defaultFilter, excludePlacement, includePlacement, newCondition, pushdownOf } from './filter'
+import { compileFilter, defaultFilter, excludePlacement, includePlacement, newCondition, newFieldCondition, pushdownOf } from './filter'
+import { exportRows } from './export'
+import { fromWorkspace, toWorkspace } from './workspace'
 import { formatDelta, formatDuration, formatTime, parseGoDuration } from './time'
 import { buildRows } from './timeline'
 import { decodeState, encodeState } from './url'
@@ -109,10 +111,11 @@ describe('url state', () => {
     f.exclude = [newCondition('日本', { enabled: false })]
     f.offsetMs = -250
     f.noise = ['hc']
+    f.fields = [newFieldCondition('user', 'ne', 'bob')]
     const s = encodeState({
       range: { kind: 'absolute', from: '2026-11-10T00:00:00.000Z', to: '2026-11-10T01:00:00.000Z' },
       tz: 'utc',
-      views: [{ host: 'h', container: 'c', filter: f, live: true, collapsed: false, width: 400 }, { host: null, container: null, filter: defaultFilter(), live: false, collapsed: true, width: null }],
+      views: [{ host: 'h', container: 'c', filter: f, live: true, collapsed: false, width: 400, range: { kind: 'relative', minutes: 60 }, parse: { levelKeys: ['sev'] }, multiline: false }, { host: null, container: null, filter: defaultFilter(), live: false, collapsed: true, width: null, range: null, parse: null, multiline: true }],
     })
     const d = decodeState(s)!
     expect(d.tz).toBe('utc')
@@ -122,6 +125,10 @@ describe('url state', () => {
     expect(v.filter.include[0]).toMatchObject({ text: 'a', regex: true, caseSensitive: true, enabled: true })
     expect(v.filter.exclude[0]).toMatchObject({ text: '日本', enabled: false })
     expect(d.views[1]!.collapsed).toBe(true)
+    expect(v.range).toEqual({ kind: 'relative', minutes: 60 })
+    expect(v.parse).toEqual({ levelKeys: ['sev'] })
+    expect([v.multiline, d.views[1]!.multiline, d.views[1]!.range]).toEqual([false, true, null])
+    expect(v.filter.fields[0]).toMatchObject({ key: 'user', op: 'ne', value: 'bob', caseSensitive: true })
   })
   it('rejects garbage', () => {
     expect(decodeState('!!!')).toBeNull()
@@ -150,5 +157,84 @@ describe('ansi', () => {
     expect(segs[0]!.fg).toBe('var(--ansi-red)')
     expect(segs[2]!.bold).toBe(true)
     expect(stripAnsi('\x1B[32mok\x1B[0m')).toBe('ok')
+  })
+})
+
+describe('field conditions', () => {
+  const keys = { level: ['level'], message: ['msg'], time: ['ts'] }
+  const lines = [
+    L(1, '{}', { k: 'json', lv: 'error', m: 'boom', f: [['user', 'Bob'], ['code', '500']] }),
+    L(2, '{}', { k: 'json', lv: 'info', m: 'ok', f: [['user', 'alice']] }),
+    L(3, 'plain text'),
+  ]
+  const run = (...c: ReturnType<typeof newFieldCondition>[]) => {
+    const f = defaultFilter()
+    f.fields = c
+    return lines.filter(compileFilter(f, [], keys)).map(l => l.t)
+  }
+  it('supports every operator', () => {
+    expect(run(newFieldCondition('user', 'eq', 'Bob'))).toEqual([1])
+    expect(run(newFieldCondition('user', 'ne', 'Bob'))).toEqual([2, 3])
+    expect(run(newFieldCondition('code', 'exists'))).toEqual([1])
+    expect(run(newFieldCondition('user', 'contains', 'li'))).toEqual([2])
+    expect(run(newFieldCondition('code', 'regex', '^5\\d\\d$'))).toEqual([1])
+  })
+  it('honours case sensitivity and extracted fields', () => {
+    const c = newFieldCondition('user', 'eq', 'bob')
+    expect(run(c)).toEqual([])
+    c.caseSensitive = false
+    expect(run(c)).toEqual([1])
+    expect(run(newFieldCondition('level', 'eq', 'error'))).toEqual([1])
+    expect(run(newFieldCondition('msg', 'contains', 'o'))).toEqual([1, 2])
+  })
+  it('ignores disabled and invalid conditions', () => {
+    const off = newFieldCondition('user', 'eq', 'nobody')
+    off.enabled = false
+    expect(run(off, newFieldCondition('code', 'regex', '('))).toEqual([1, 2, 3])
+  })
+})
+
+describe('workspace format', () => {
+  it('round-trips through the readable document', () => {
+    const f = defaultFilter()
+    f.include = [newCondition('x', { regex: true })]
+    f.fields = [newFieldCondition('k', 'contains', 'v')]
+    f.offsetMs = 12
+    const state = {
+      range: { kind: 'absolute' as const, from: '2026-11-10T00:00:00.000Z', to: '2026-11-10T01:00:00.000Z' },
+      tz: 'local' as const,
+      views: [{ host: 'h', container: 'c', filter: f, live: false, collapsed: false, width: null, range: null, parse: null, multiline: false }],
+    }
+    const doc = JSON.parse(JSON.stringify(toWorkspace(state)))
+    expect(doc.views[0].multiline).toBe(false)
+    expect(doc.views[0]).not.toHaveProperty('width')
+    const back = fromWorkspace(doc)
+    expect(back.range).toEqual(state.range)
+    const v = back.views[0]!
+    expect([v.host, v.container, v.multiline, v.filter.offsetMs]).toEqual(['h', 'c', false, 12])
+    expect(v.filter.include[0]).toMatchObject({ text: 'x', regex: true })
+    expect(v.filter.fields[0]).toMatchObject({ key: 'k', op: 'contains', value: 'v' })
+  })
+  it('tolerates hand-edited documents', () => {
+    const back = fromWorkspace({ version: 1, views: [{ host: 'h', filter: { minLevel: 'bogus', include: [{ nope: 1 }], fields: [{ key: 'a', op: 'weird' }] } }, 'junk'] })
+    expect(back.range).toEqual({ kind: 'relative', minutes: 15 })
+    expect(back.views[0]!.filter.minLevel).toBe('trace')
+    expect(back.views[0]!.filter.include).toEqual([])
+    expect(back.views[0]!.filter.fields).toEqual([])
+    expect(back.views[1]!.host).toBeNull()
+  })
+})
+
+describe('export', () => {
+  it('writes text and JSON lines in timeline order', () => {
+    const a = { lines: [L(Date.UTC(2026, 0, 1) * 1000, '\x1B[31mred\x1B[0m', { lv: 'error' })], visible: Uint32Array.of(0), offsetUs: 0 }
+    const b = { lines: [L(Date.UTC(2026, 0, 1) * 1000 + 5, 'second', { f: [['k', 'v']] })], visible: Uint32Array.of(0), offsetUs: 0 }
+    const rows = buildRows([a, b], 0, 'utc')
+    const views = [{ host: 'h1', container: 'c1' }, { host: 'h2', container: 'c2' }]
+    const text = exportRows(rows, [a, b], views, 'text', 'utc')
+    expect(text.count).toBe(2)
+    expect(text.body).toBe('2026-01-01 00:00:00.000000 [h1/c1] ERROR red\n2026-01-01 00:00:00.000005 [h2/c2] -     second\n')
+    const jsonl = exportRows(rows, [a, b], views, 'jsonl', 'utc').body.trim().split('\n').map(x => JSON.parse(x))
+    expect(jsonl[1]).toMatchObject({ host: 'h2', container: 'c2', fields: { k: 'v' }, timeUs: Date.UTC(2026, 0, 1) * 1000 + 5 })
   })
 })

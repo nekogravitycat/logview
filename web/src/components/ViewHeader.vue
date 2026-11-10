@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ViewState } from '@/stores/views'
 import {
-  ArrowLeftIcon, ArrowRightIcon, ChevronsLeftRightIcon, CloudIcon, CopyIcon, CopyCheckIcon, EllipsisIcon, FilterIcon,
+  ArrowLeftIcon, ArrowRightIcon, ArrowUpToLineIcon, ChevronsLeftRightIcon, CloudIcon, CopyIcon, CopyCheckIcon, EllipsisIcon, FilterIcon,
   GripVerticalIcon, InfoIcon, Loader2Icon, PanelLeftCloseIcon, RadioIcon, RotateCwIcon, TriangleAlertIcon, XIcon,
 } from '@lucide/vue'
 import { computed } from 'vue'
@@ -20,6 +20,7 @@ import ClockBadge from './ClockBadge.vue'
 import FilterPanel from './FilterPanel.vue'
 import HostContainerPicker from './HostContainerPicker.vue'
 import LevelSelect from './LevelSelect.vue'
+import TimeRangePicker from './TimeRangePicker.vue'
 
 const props = defineProps<{ view: ViewState, index: number, count: number, visible: number, hits: number | null }>()
 const emit = defineEmits<{ dragstart: [DragEvent] }>()
@@ -93,16 +94,17 @@ const liveLabel = computed(() => {
         <PopoverTrigger as-child>
           <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-xs">
             <FilterIcon />
-            <template v-if="summary.include || summary.exclude">
+            <template v-if="summary.include || summary.exclude || summary.fields">
               <span v-if="summary.include">+{{ summary.include }}</span>
               <span v-if="summary.exclude">−{{ summary.exclude }}</span>
+              <span v-if="summary.fields">{{ summary.fields }}×field</span>
             </template>
             <span v-else>Filters</span>
             <TriangleAlertIcon v-if="summary.invalid" class="text-destructive" />
           </Button>
         </PopoverTrigger>
         <PopoverContent class="w-[30rem]" align="start">
-          <FilterPanel v-model="view.filter" :multiple-views="count > 1" @apply-all="vs.applyFilterToAll(view.id)" />
+          <FilterPanel :view="view" :multiple-views="count > 1" @apply-all="vs.applyFilterToAll(view.id)" />
         </PopoverContent>
       </Popover>
       <Badge v-if="view.filter.offsetMs" variant="secondary" class="font-log" title="Manual view offset">
@@ -114,6 +116,7 @@ const liveLabel = computed(() => {
     </div>
 
     <div class="flex min-h-5 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+      <TimeRangePicker v-if="view.container" v-model="view.range" inherit />
       <ClockBadge v-if="view.host && hs.clocks[view.host]" :host="view.host" />
       <Loader2Icon v-if="d.status === 'loading'" class="size-3 animate-spin" />
       <span v-if="d.status === 'ok' || (d.status === 'loading' && d.lines.length)" class="tabular-nums">
@@ -125,6 +128,23 @@ const liveLabel = computed(() => {
         </TooltipTrigger>
         <TooltipContent class="max-w-72">
           More than {{ fmt(d.limit) }} lines matched. Only the newest {{ fmt(d.limit) }} are kept; narrow the time range or add excludes to see older lines.
+        </TooltipContent>
+      </Tooltip>
+      <Tooltip v-if="d.status === 'ok'">
+        <TooltipTrigger as-child>
+          <button
+            type="button" class="inline-flex h-5 items-center gap-0.5 rounded-full px-1.5 hover:bg-muted disabled:opacity-50"
+            :class="{ 'text-amber-700 dark:text-amber-300': d.earlier === 'error' }"
+            :disabled="d.earlier === 'loading'" @click="vs.loadEarlier(view)"
+          >
+            <Loader2Icon v-if="d.earlier === 'loading'" class="size-3 animate-spin" />
+            <ArrowUpToLineIcon v-else class="size-3" /> earlier
+          </button>
+        </TooltipTrigger>
+        <TooltipContent class="max-w-72">
+          <template v-if="d.earlier === 'error'">{{ d.earlierError?.message }}</template>
+          <template v-else-if="d.truncated">Load the older lines of this range that were cut off.</template>
+          <template v-else>Extend this view further back in time by one range length.</template>
         </TooltipContent>
       </Tooltip>
       <Tooltip v-if="d.remoteFilter">

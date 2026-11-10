@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/nekogravitycat/logview/internal/docker"
 	"github.com/nekogravitycat/logview/internal/hosts"
 	"github.com/nekogravitycat/logview/internal/runner"
+	"github.com/nekogravitycat/logview/internal/store"
 	"github.com/nekogravitycat/logview/web"
 )
 
@@ -105,6 +107,9 @@ func run() error {
 	srv := &api.Server{
 		Cfg: cfg, Docker: dc, Clock: clk, Hosts: hostList,
 		Static: web.FS(), Port: actualPort, Log: logger,
+	}
+	if dir := config.UserDir(); dir != "" {
+		srv.Workspaces = &store.Store{Dir: filepath.Join(dir, "workspaces")}
 	}
 	if *devOrigin != "" {
 		srv.AllowedOrigins = []string{*devOrigin}

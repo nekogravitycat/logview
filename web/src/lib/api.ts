@@ -1,4 +1,4 @@
-import type { ApiError, AppConfig, ClockOffset, Container, Host, Pushdown, QueryResponse } from './types'
+import type { ApiError, AppConfig, ClockOffset, Container, Host, ParseOverride, Pushdown, QueryResponse } from './types'
 
 export class RequestError extends Error {
   readonly error: ApiError
@@ -50,8 +50,19 @@ export const api = {
     request<ClockOffset>('PUT', `/hosts/${encodeURIComponent(host)}/clock`, { offsetUs }),
   clearClock: (host: string) =>
     request<ClockOffset>('DELETE', `/hosts/${encodeURIComponent(host)}/clock`),
-  query: (q: { host: string, container: string, since: string, until: string, limit?: number, pushdown: Pushdown }, signal?: AbortSignal) =>
+  query: (q: { host: string, container: string, since: string, until: string, limit?: number, pushdown: Pushdown, parse?: ParseOverride, multiline?: boolean }, signal?: AbortSignal) =>
     request<QueryResponse>('POST', '/query', q, signal),
+  workspaces: () => request<{ workspaces: { name: string, updated: string }[] }>('GET', '/workspaces').then(r => r.workspaces),
+  workspace: (name: string) => request<unknown>('GET', `/workspaces/${encodeURIComponent(name)}`),
+  saveWorkspace: (name: string, doc: unknown) => request<{ name: string }>('PUT', `/workspaces/${encodeURIComponent(name)}`, doc),
+  importWorkspace: async (name: string, toml: string) => {
+    const res = await fetch(`/api/workspaces/${encodeURIComponent(name)}`, { method: 'PUT', headers: { 'Content-Type': 'application/toml' }, body: toml })
+    if (!res.ok)
+      throw new RequestError(res.status, (await res.json().catch(() => ({}))).error ?? { code: 'http_' + res.status, message: res.statusText })
+  },
+  deleteWorkspace: (name: string) => request<unknown>('DELETE', `/workspaces/${encodeURIComponent(name)}`),
+  renameWorkspace: (name: string, to: string) => request<{ name: string }>('POST', `/workspaces/${encodeURIComponent(name)}/rename`, { to }),
+  workspaceFileUrl: (name: string) => `/api/workspaces/${encodeURIComponent(name)}?format=toml`,
 }
 
 export function errorOf(e: unknown): ApiError {

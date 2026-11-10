@@ -7,7 +7,7 @@ import { useUiStore } from '@/stores/ui'
 import LevelMark from './LevelMark.vue'
 
 const props = defineProps<{ line: Line, expanded: boolean }>()
-const emit = defineEmits<{ value: [string] }>()
+const emit = defineEmits<{ value: [value: string, key: string] }>()
 
 const ui = useUiStore()
 const cfg = useConfigStore()
@@ -15,7 +15,14 @@ const cfg = useConfigStore()
 const MAX_CHIPS = 4
 const MAX_VALUE = 48
 
-const text = computed(() => props.line.m ?? props.line.r)
+const full = computed(() => props.line.m ?? props.line.r)
+// Merged stack traces show their first line until expanded.
+const text = computed(() => {
+  if (props.expanded || !props.line.n)
+    return full.value
+  const nl = full.value.indexOf('\n')
+  return nl < 0 ? full.value : full.value.slice(0, nl)
+})
 const segments = computed(() => (ui.showAnsi ? parseAnsi(text.value) : [{ text: stripAnsi(text.value) }]))
 const fields = computed(() => {
   const f = props.line.f ?? []
@@ -38,6 +45,10 @@ function short(v: string) {
         v-for="(s, i) in segments" :key="i"
         :style="{ color: s.fg, backgroundColor: s.bg, fontWeight: s.bold ? 600 : undefined, opacity: s.dim ? 0.7 : undefined, fontStyle: s.italic ? 'italic' : undefined, textDecoration: s.underline ? 'underline' : undefined }"
       >{{ s.text }}</span></span>
+      <span
+        v-if="line.n" class="ml-1 rounded bg-muted px-1 text-[10px] text-muted-foreground"
+        :title="expanded ? 'Double-click to collapse' : 'Double-click to expand'"
+      >{{ expanded ? '−' : '+' }}{{ line.n }} line{{ line.n === 1 ? '' : 's' }}</span>
       <span v-if="line.tr" class="ml-1 rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-300" title="Line exceeded the byte limit and was truncated">truncated</span>
       <span v-if="line.nts" class="ml-1 text-[10px] text-muted-foreground" title="No engine timestamp; time taken from the previous line">no ts</span>
       <template v-for="[k, v] in fields" :key="k">
@@ -49,7 +60,7 @@ function short(v: string) {
             ui.highlight && v === ui.highlight ? 'bg-(--hit-current) text-foreground' : '',
           ]"
           :title="`${k}=${v}\nClick to highlight this value in all views`"
-          @click.stop="emit('value', v)"
+          @click.stop="emit('value', v, k)"
         >
           <span class="opacity-70">{{ k }}=</span>{{ short(v) }}
         </button>

@@ -101,3 +101,33 @@ func TestBrokenJSONStaysRaw(t *testing.T) {
 		t.Errorf("%+v", l)
 	}
 }
+
+func TestMultiline(t *testing.T) {
+	m, err := NewMultiline("", 100*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Unix(100, 0)
+	cases := []struct {
+		body string
+		dt   time.Duration
+		want bool
+	}{
+		{"\tat com.x.Foo.bar(Foo.java:10)", 0, true},
+		{"    File \"x.py\", line 3", 5 * time.Millisecond, true},
+		{"Caused by: java.io.IOException", 0, true},
+		{"... 12 more", 0, true},
+		{"\tat late", 2 * time.Second, false},
+		{"new line", 0, false},
+		{"", 0, false},
+		{"   ", 0, false},
+	}
+	for _, c := range cases {
+		if got := m.Continues(base, base.Add(c.dt), true, []byte(c.body)); got != c.want {
+			t.Errorf("%q dt=%v: got %v", c.body, c.dt, got)
+		}
+	}
+	if _, err := NewMultiline("(", 0); err == nil {
+		t.Error("bad regexp accepted")
+	}
+}

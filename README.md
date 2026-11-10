@@ -34,10 +34,13 @@ Flags:
 
 1. Pick a **host** (from `~/.ssh/config`, plus `local`), then a **container**. Hosts are only contacted when you pick them.
 2. **Add view** to place another container next to it. Columns share one time axis; drag the grip to reorder, drag the right edge to resize, or collapse a column from its `…` menu.
-3. **Filters** (per view): level, include (AND/OR), exclude, view offset. A cloud icon means the condition runs on the remote host, and a laptop icon means it runs in the browser; hover the icon for the reason.
-4. Click any **field value** (or type in the highlight box) to highlight matching lines in every view; `n` / `Shift+N` jumps between them.
-5. **Live** follows new lines in all views (or toggle per view). It reconnects automatically and backfills any gap.
-6. The whole screen state is in the URL; copy it to share or bookmark a setup.
+3. **Filters** (per view): level, include (AND/OR), exclude, field conditions (`field = / ≠ / contains / regex / exists`), view offset. A cloud icon means the condition runs on the remote host, and a laptop icon means it runs in the browser; hover the icon for the reason. Under **Parsing** you can change the level/message/time field names for one view, or turn off multi-line merging.
+4. Each view uses the global time range unless you set its own (the "global range" chip). **earlier** loads older lines: the cut-off part of a truncated result, or one more range length back.
+5. Stack traces (indented lines, `Caused by:`, `... N more`) are merged into the line before them and shown as `+N lines`. Double-click a line to expand it.
+6. Click any **field value** (or type in the highlight box) to highlight matching lines in every view; `n` / `Shift+N` jumps between them. The funnel button next to the box turns the highlight into a condition on every view.
+7. **Live** follows new lines in all views (or toggle per view). It reconnects automatically and backfills any gap.
+8. **Export** (`e`) writes the visible timeline, or a shift-click selection, as text or JSON Lines.
+9. The whole screen state is in the URL; copy it to share. **Workspaces** (`Ctrl+S`) save named setups as TOML files in `<user config dir>/logview/workspaces/`, which you can import, export and keep in version control. They hold hosts, containers and filters, never log content.
 
 Press `?` in the app for keyboard shortcuts.
 
@@ -82,6 +85,9 @@ level_keys   = ["level", "severity", "severityText", "lvl"]
 message_keys = ["msg", "message", "body"]
 time_keys    = ["time", "ts", "timestamp", "@timestamp", "t"]
 strip_prefixes = ["attributes."]
+multiline = true             # merge stack-trace lines into the line before
+multiline_window = "100ms"   # max engine-time gap to the previous line
+# multiline_continuation = '^\s+at '   # Go regexp; default: indented, "Caused by: ", "... N more"
 
 [correlation]                # shown first and emphasised; click to highlight
 keys = ["request_id", "trace_id"]
@@ -123,7 +129,7 @@ pnpm -C web typecheck
 Notes:
 
 - `pnpm dlx shadcn-vue add <component>` re-inserts a Google Fonts `@import` into `web/src/style.css`. Delete it: the build fails on purpose if any external resource is referenced.
-- Layout: `cmd/logview` (entry), `internal/{runner,hosts,config,docker,parse,clock,api,apperr}`, `web/` (Vue 3 + shadcn-vue + Pinia + TanStack Virtual).
+- Layout: `cmd/logview` (entry), `internal/{runner,hosts,config,docker,parse,clock,store,api,apperr}`, `web/` (Vue 3 + shadcn-vue + Pinia + TanStack Virtual).
 
 ## License
 

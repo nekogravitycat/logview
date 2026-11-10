@@ -293,7 +293,7 @@ function title(l: Line, t: number) {
                   </div>
                   <LogCell
                     v-else :line="lineOf(row.v, row.i)" :expanded="expanded.has(lineKey(lineOf(row.v, row.i)))"
-                    @value="(val) => ui.setHighlight(val)"
+                    @value="(val, key) => ui.setHighlight(val, key)"
                   />
                 </div>
               </div>

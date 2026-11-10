@@ -7,7 +7,7 @@ import { parseGoDuration } from '@/lib/time'
 const fallback: AppConfig = {
   limits: { maxLinesPerView: 20000, maxLineBytes: 65536, queryTimeout: '1m0s', liveBufferLines: 50000 },
   timeline: { gapThreshold: '1s', timezone: 'local' },
-  parse: { levelKeys: [], messageKeys: [], timeKeys: [], stripPrefixes: [] },
+  parse: { levelKeys: [], messageKeys: [], timeKeys: [], stripPrefixes: [], multiline: true, multilineContinuation: '', multilineWindow: '100ms' },
   correlation: { keys: [] },
   noise: [],
   alias: [],

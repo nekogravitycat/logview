@@ -42,6 +42,11 @@ type Line struct {
 	Trunc bool `json:"tr,omitempty"`
 	// ST is the service-reported time, shown in details only.
 	ST string `json:"st,omitempty"`
+	// N is the number of continuation lines merged into this one.
+	N int `json:"n,omitempty"`
+	// Cont marks a live line that continues the previous line of its view;
+	// the browser appends it there.
+	Cont bool `json:"c,omitempty"`
 }
 
 // Options configures field recognition.

@@ -3,6 +3,7 @@ import { useDebounceFn, useEventListener } from '@vueuse/core'
 import { onMounted, ref, watch } from 'vue'
 import AppHeader from '@/components/AppHeader.vue'
 import DetailPane from '@/components/DetailPane.vue'
+import ExportDialog from '@/components/ExportDialog.vue'
 import ShortcutsDialog from '@/components/ShortcutsDialog.vue'
 import Timeline from '@/components/Timeline.vue'
 import { Toaster } from '@/components/ui/sonner'
@@ -73,6 +74,11 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     tl.gotoHit(e.shiftKey ? -1 : 1)
     return
   }
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+    e.preventDefault()
+    header.value?.saveWorkspace()
+    return
+  }
   if (typing(e))
     return
   if ((e.ctrlKey || e.metaKey) && e.key === 'c' && ui.selection && !window.getSelection()?.toString()) {
@@ -93,6 +99,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     case 'l': vs.setAllLive(!vs.anyLive); break
     case 'a': header.value?.addView(); break
     case 'r': vs.refresh(); break
+    case 'e': ui.showExport = true; break
     case '?': ui.showShortcuts = true; break
     case 'Escape':
       if (ui.selected || ui.selection) {
@@ -119,6 +126,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
       <DetailPane ref="detail" />
     </div>
     <ShortcutsDialog />
+    <ExportDialog />
     <Toaster position="bottom-right" :theme="ui.dark ? 'dark' : 'light'" />
   </TooltipProvider>
 </template>

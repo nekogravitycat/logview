@@ -23,6 +23,17 @@ export interface Line {
   tr?: boolean
   /** Service-reported time. */
   st?: string
+  /** Number of continuation lines merged into this one (stack traces). */
+  n?: number
+  /** Live only: continues the previous line of the view. */
+  c?: boolean
+}
+
+/** Per-view replacement of the configured field names (F-3.6). */
+export interface ParseOverride {
+  levelKeys?: string[]
+  messageKeys?: string[]
+  timeKeys?: string[]
 }
 
 export interface ApiError {
@@ -93,7 +104,7 @@ export interface Pushdown {
 export interface AppConfig {
   limits: { maxLinesPerView: number, maxLineBytes: number, queryTimeout: string, liveBufferLines: number }
   timeline: { gapThreshold: string, timezone: 'local' | 'utc' }
-  parse: { levelKeys: string[], messageKeys: string[], timeKeys: string[], stripPrefixes: string[] }
+  parse: { levelKeys: string[], messageKeys: string[], timeKeys: string[], stripPrefixes: string[], multiline: boolean, multilineContinuation: string, multilineWindow: string }
   correlation: { keys: string[] }
   noise: { label: string, exclude: string[] }[]
   alias: { name: string, match: Record<string, string> }[]
