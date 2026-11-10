@@ -3,7 +3,8 @@ package runner
 import "strings"
 
 // shellQuote returns s as a single POSIX shell word. Single quotes disable
-// every expansion; an embedded quote is written as '\'' .
+// every expansion; an embedded quote closes the quoting, is emitted
+// backslash-escaped, and reopens it.
 func shellQuote(s string) string {
 	if s == "" {
 		return "''"

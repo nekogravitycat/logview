@@ -40,9 +40,9 @@ type Server struct {
 
 	parser *parse.Parser
 
-	mu    sync.Mutex
+	mu      sync.Mutex
 	ctCache map[string]containerCache
-	ctTTL time.Duration
+	ctTTL   time.Duration
 }
 
 type containerCache struct {

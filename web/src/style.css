@@ -1,5 +1,4 @@
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 @import "@fontsource-variable/inter";
 
@@ -130,3 +129,36 @@
     @apply font-sans;
     }
 }
+/* ── logview tokens ─────────────────────────────────────── */
+:root {
+  --level-trace: oklch(0.65 0.01 320);
+  --level-debug: oklch(0.55 0.08 260);
+  --level-info: oklch(0.55 0.1 223);
+  --level-warn: oklch(0.68 0.16 70);
+  --level-error: oklch(0.58 0.21 25);
+  --level-fatal: oklch(0.5 0.24 350);
+  --hit: oklch(0.92 0.12 95);
+  --hit-current: oklch(0.85 0.17 85);
+  --ansi-black: #3b3b3b; --ansi-red: #c4302b; --ansi-green: #2e8b3a; --ansi-yellow: #a67c00;
+  --ansi-blue: #2f6fd6; --ansi-magenta: #a33ea8; --ansi-cyan: #1d8a99; --ansi-white: #8a8a8a;
+  --ansi-bright-black: #6b6b6b; --ansi-bright-red: #e0443e; --ansi-bright-green: #3fae4f; --ansi-bright-yellow: #c59a00;
+  --ansi-bright-blue: #4a8af0; --ansi-bright-magenta: #c45ac9; --ansi-bright-cyan: #29a9ba; --ansi-bright-white: #5a5a5a;
+}
+.dark {
+  --level-trace: oklch(0.6 0.01 320);
+  --level-debug: oklch(0.7 0.08 260);
+  --level-info: oklch(0.75 0.11 215);
+  --level-warn: oklch(0.8 0.15 80);
+  --level-error: oklch(0.7 0.19 25);
+  --level-fatal: oklch(0.7 0.22 350);
+  --hit: oklch(0.38 0.07 95);
+  --hit-current: oklch(0.5 0.11 85);
+  --ansi-black: #6e6e6e; --ansi-red: #f2645e; --ansi-green: #6ccb73; --ansi-yellow: #e6c24c;
+  --ansi-blue: #6ea8fe; --ansi-magenta: #d987dc; --ansi-cyan: #5fd2e0; --ansi-white: #d4d4d4;
+  --ansi-bright-black: #8f8f8f; --ansi-bright-red: #ff8a84; --ansi-bright-green: #8ee695; --ansi-bright-yellow: #ffe07a;
+  --ansi-bright-blue: #9cc3ff; --ansi-bright-magenta: #f0aaf2; --ansi-bright-cyan: #8eeaf4; --ansi-bright-white: #ffffff;
+}
+
+html, body, #app { height: 100%; }
+body { overflow: hidden; }
+.font-log { font-family: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace; font-variant-ligatures: none; }

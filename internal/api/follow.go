@@ -15,9 +15,9 @@ import (
 )
 
 type followView struct {
-	ID        string          `json:"id"`
-	Host      string          `json:"host"`
-	Container string          `json:"container"`
+	ID        string `json:"id"`
+	Host      string `json:"host"`
+	Container string `json:"container"`
 	// Since, in the local clock, backfills lines after a reconnect.
 	Since    *time.Time      `json:"since"`
 	Pushdown docker.Pushdown `json:"pushdown"`
