@@ -57,14 +57,26 @@ function statusText(id: string) {
   }
 }
 
+// Set when a new host was picked: the container picker opens once the host
+// popover has finished closing, otherwise its focus restore dismisses it.
+let openContainersNext = false
+
 function pickHost(id: string) {
   hostOpen.value = false
   if (host.value !== id) {
     host.value = id
     container.value = null
-    ctOpen.value = true
+    openContainersNext = true
   }
   hs.loadContainers(id)
+}
+
+function onHostClosed(e: Event) {
+  if (!openContainersNext)
+    return
+  openContainersNext = false
+  e.preventDefault()
+  ctOpen.value = true
 }
 
 function pickRecent(h: string, c: string) {
@@ -112,7 +124,7 @@ function containerLabel(c: Container) {
           <ChevronsUpDownIcon class="opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent class="w-80 p-0" align="start">
+      <PopoverContent class="w-80 p-0" align="start" @close-auto-focus="onHostClosed">
         <Command>
           <CommandInput placeholder="Filter hosts…" />
           <CommandList class="max-h-96">
@@ -179,8 +191,13 @@ function containerLabel(c: Container) {
           <div v-else-if="ctState?.loading && !ctState.list.length" class="flex items-center gap-2 p-3 text-sm text-muted-foreground">
             <Loader2Icon class="size-4 animate-spin" /> Connecting to {{ hostLabel }}…
           </div>
+          <p v-if="ctState && !ctState.loading && !ctState.error && !ctState.list.length" class="p-3 text-sm text-muted-foreground">
+            No containers on {{ hostLabel }}.
+          </p>
           <CommandList class="max-h-96">
             <CommandEmpty v-if="!ctState?.loading && !ctState?.error">No container matches.</CommandEmpty>
+            <!-- CommandItem requires a CommandGroup parent; without it every item fails to render. -->
+            <CommandGroup>
             <CommandItem
               v-for="c in ctState?.list ?? []" :key="c.id" :value="c.id"
               :class="{ 'opacity-55': c.state !== 'running' }" @select="pickContainer(c)"
@@ -194,6 +211,7 @@ function containerLabel(c: Container) {
               </div>
               <CheckIcon v-if="container === c.name" class="ml-auto" />
             </CommandItem>
+            </CommandGroup>
           </CommandList>
         </Command>
       </PopoverContent>
