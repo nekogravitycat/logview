@@ -1,0 +1,6 @@
+/logview
+/logview.exe
+/bin/
+/dist/
+*.test
+logview.toml
