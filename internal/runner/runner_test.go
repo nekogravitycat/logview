@@ -186,6 +186,7 @@ func TestKillOnHangupBehaviour(t *testing.T) {
 	}
 	done := RemoteScript(Target{DockerCmd: []string{"echo"}}, Command{Docker: []string{"logs", "hi"}, KillOnHangup: true})
 	cmd := exec.Command(sh, "-c", done)
+	ownProcessGroup(cmd)
 	stdin, _ := cmd.StdinPipe()
 	out, err := cmd.Output()
 	stdin.Close()
@@ -196,6 +197,7 @@ func TestKillOnHangupBehaviour(t *testing.T) {
 	// A never-ending pipeline must die when stdin reaches EOF.
 	forever := "trap 'exit 0' TERM; (sleep 30; kill $$) & read x; kill 0"
 	cmd = exec.Command(sh, "-c", forever)
+	ownProcessGroup(cmd)
 	cmd.Stdin = strings.NewReader("")
 	start := time.Now()
 	_ = cmd.Run()
