@@ -233,11 +233,32 @@ type Exec struct {
 func NewExec() *Exec {
 	e := &Exec{MaxOutput: 256 << 20}
 	if runtime.GOOS != "windows" {
-		if dir, err := os.MkdirTemp("", "lv"); err == nil {
-			e.ControlDir = dir
-		}
+		e.ControlDir = makeControlDir(os.TempDir(), "/tmp")
 	}
 	return e
+}
+
+// maxControlDir is the longest directory that still leaves room for the
+// socket path. sun_path holds 104 bytes including the NUL on macOS (108 on
+// Linux), and ssh appends "/", the 40-character %C hash and, while binding,
+// "." plus 16 random characters.
+const maxControlDir = 103 - 1 - 40 - 17
+
+// makeControlDir creates a private directory under the first base that yields
+// a short enough path. macOS's per-user $TMPDIR is usually too long. It
+// returns "" (multiplexing disabled) if no base works.
+func makeControlDir(bases ...string) string {
+	for _, base := range bases {
+		dir, err := os.MkdirTemp(base, "lv")
+		if err != nil {
+			continue
+		}
+		if len(dir) <= maxControlDir {
+			return dir
+		}
+		os.Remove(dir)
+	}
+	return ""
 }
 
 // Close removes the control socket directory.

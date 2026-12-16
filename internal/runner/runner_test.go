@@ -1,7 +1,10 @@
 package runner
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -198,6 +201,30 @@ func TestKillOnHangupBehaviour(t *testing.T) {
 	_ = cmd.Run()
 	if time.Since(start) > 10*time.Second {
 		t.Error("script did not stop on stdin EOF")
+	}
+}
+
+func TestMakeControlDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no ControlMaster on windows")
+	}
+	long := filepath.Join(t.TempDir(), strings.Repeat("x", maxControlDir))
+	if err := os.Mkdir(long, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if dir := makeControlDir(long); dir != "" {
+		t.Errorf("too-long base must be rejected, got %q", dir)
+	}
+	if left, _ := os.ReadDir(long); len(left) != 0 {
+		t.Errorf("rejected directory was not removed: %v", left)
+	}
+	dir := makeControlDir(long, "/tmp")
+	if dir == "" {
+		t.Fatal("expected fallback to /tmp")
+	}
+	defer os.RemoveAll(dir)
+	if filepath.Dir(dir) != "/tmp" || len(dir) > maxControlDir {
+		t.Errorf("unexpected control dir %q", dir)
 	}
 }
 
